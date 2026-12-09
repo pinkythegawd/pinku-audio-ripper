@@ -1,7 +1,7 @@
 --!nolint
 --[=[
 	==========================================================================
-	PINKU AUDIO RIPPER  v1.0.0
+	PINKU AUDIO RIPPER  v1.0.1
 	Pinku Audio Ripper by MikePinku (github.com/pinkythegawd) — based on
 	Roblox Audio Logger by Edge
 	==========================================================================
@@ -37,7 +37,7 @@
 -- ==========================================================================
 
 local CONFIG = {
-	Version = "1.0.0",
+	Version = "1.0.1",
 	ScriptName = "Pinku Audio Ripper",
 	Lineage = "Pinku Audio Ripper by MikePinku (github.com/pinkythegawd) — based on Roblox Audio Logger by Edge",
 
@@ -233,7 +233,8 @@ local function jsonEncode(value, forceArray)
 	elseif t == "number" then
 		if value ~= value or value == math.huge or value == -math.huge then
 			return "null"
-		elseif math.type(value) == "integer" then
+		-- integer check without math.type (absent in some executor sandboxes)
+		elseif value == math.floor(value) and math.abs(value) < 2 ^ 53 then
 			return string.format("%d", value)
 		end
 		return tostring(value)
@@ -403,7 +404,8 @@ end
 function UI.AddRow(entry)
 	local row = RowTemplate:Clone()
 	entry.row = row
-	row.Visible = matchesFilter(entry, string.lower(FilterBox.Text or ""))
+	-- FilterBox only exists in the native GUI; guard for the legacy fallback path
+	row.Visible = matchesFilter(entry, string.lower((FilterBox and FilterBox.Text) or ""))
 	row.LayoutOrder = RowOrder
 	RowOrder += 1
 
@@ -1055,17 +1057,25 @@ local function pumpNameQueue()
 	end
 end
 
--- Extraction order preserved exactly from Edge's logger, then classified.
 -- Returns { kind = "asset"|"hash"|"engine", id = number|string } or nil.
+-- Edge's extraction order is preserved for engine and numeric paths, with one
+-- ordering fix: hash prefixes must be tested BEFORE the %d+ fallback, which
+-- would otherwise mangle "&0hash=abc777x" into a bogus numeric id (or reject
+-- digit-free hashes outright).
 local function classifySoundId(sid)
 	sid = tostring(sid or "")
-	local raw = string.match(sid, "rbxasset://sounds.+")
-		or string.match(sid, "&hash=.+")
-		or string.match(sid, "%d+")
-	if not raw then
-		-- safeguard: "&0hash=..." can never match "&hash=.+"; recover it here
-		raw = string.match(sid, "&0hash=.+")
+
+	-- hash entries first — they can't be resolved numerically and must never
+	-- be fed through the numeric fallback
+	for _, prefix in ipairs({ "&hash=", "&0hash=" }) do
+		local hashRaw = string.match(sid, prefix .. ".+")
+		if hashRaw then
+			return { kind = "hash", id = string.sub(hashRaw, #prefix + 1) }
+		end
 	end
+
+	local raw = string.match(sid, "rbxasset://sounds.+")
+		or string.match(sid, "%d+")
 	if not raw then
 		return nil -- empty / non-numeric junk: reject
 	end
@@ -1073,12 +1083,6 @@ local function classifySoundId(sid)
 	if string.sub(raw, 1, 11) == "rbxasset://" then
 		-- engine asset path: listed, but never fetchable and never hits the API
 		return { kind = "engine", id = raw }
-	end
-
-	for _, prefix in ipairs({ "&hash=", "&0hash=" }) do
-		if string.sub(raw, 1, #prefix) == prefix then
-			return { kind = "hash", id = string.sub(raw, #prefix + 1) }
-		end
 	end
 
 	-- rbxassetid://<id> / bare numeric / https://...asset/?id=<id> all reduce
@@ -1294,17 +1298,21 @@ local function fetchWithBackoff(url)
 			return nil, "stopped"
 		end
 		local ok, resp = pcall(function()
+			-- FollowRedirects is declared both ways: Synapse-style Options and
+			-- top-level, so every dispatcher honors it (most follow by default).
 			return HttpRequest({
 				Url = url,
 				Method = "GET",
 				Headers = { ["Accept"] = "*/*" },
+				FollowRedirects = true,
 				Options = { FollowRedirects = true },
 			})
 		end)
 		local code, body
 		if ok and type(resp) == "table" then
-			code = tonumber(resp.StatusCode or resp.code or resp.status) or 0
-			body = resp.Body or resp.body
+			-- response field names differ across executors; cover the common set
+			code = tonumber(resp.StatusCode or resp.status_code or resp.code or resp.status) or 0
+			body = resp.Body or resp.body or resp.body_bytes or resp.content
 		elseif ok and type(resp) == "string" then
 			code, body = 200, resp
 		end

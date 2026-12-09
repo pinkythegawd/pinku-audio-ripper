@@ -6,7 +6,7 @@
 
 Pinku Audio Ripper by MikePinku (github.com/pinkythegawd) — *based on Roblox Audio Logger by Edge*
 
-[![Version](https://img.shields.io/badge/version-1.0.0-FF4FA3?style=for-the-badge&labelColor=1a1a22)](#)
+[![Version](https://img.shields.io/badge/version-1.0.1-FF4FA3?style=for-the-badge&labelColor=1a1a22)](#)
 [![Platform](https://img.shields.io/badge/platform-Roblox-232530?style=for-the-badge&logo=roblox&logoColor=white&labelColor=1a1a22)](#)
 [![Language](https://img.shields.io/badge/language-Luau-2b6cb0?style=for-the-badge&logo=lua&logoColor=white&labelColor=1a1a22)](#)
 [![License](https://img.shields.io/badge/license-MIT-3ddc84?style=for-the-badge&labelColor=1a1a22)](#LICENSE)
